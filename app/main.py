@@ -4,11 +4,12 @@
 用法：
   python -m app.main
 
-链路：Alt+A 热键 / 鼠标拖拽划词 → selection 抓词 → capture 截图
+链路：热键（默认 Alt+Q）/ 鼠标拖拽划词 → selection 抓词 → capture 截图
       → panel 浮窗 evaluate_js 注入 → 页面 fetch /api/llm → 智谱流式回答。
 
-对标原版 Hammerspoon 的 auto-watch：浮窗可见时，拖拽/双击划词自动问；
-浮窗未开时只有热键能唤出（避免平时打扰）。
+对标原版 Hammerspoon 的 auto-watch：浮窗可见时，拖拽/双击划词自动问。
+**默认关闭**（.env 里 GOUDAN_AUTO_WATCH=1 开启）：抓词要模拟 Ctrl+C、
+短暂占用剪贴板，浮窗开着时会干扰日常复制粘贴；关着就只有热键才碰剪贴板。
 """
 import faulthandler
 import threading
@@ -72,23 +73,16 @@ class GoudanApp:
 
     # ── 流程 ────────────────────────────────────────────────────
     def _hotkey_flow(self) -> None:
-        """Alt+A：无论浮窗开没开都唤出；抓当前选择（可能是空 → 纯截图问答）。"""
-        backup = selection.backup_clipboard_text()
-        try:
-            sel = selection.capture_selection(selection.get_seq(), settle_delay=0.05)
-        finally:
-            selection.restore_clipboard_text(backup)
+        """热键：无论浮窗开没开都唤出；抓当前选择（可能是空 → 纯截图问答）。"""
+        # 抓词会模拟 Ctrl+C，capture_and_restore 负责完整备份→抓取→原样还原
+        sel = selection.capture_and_restore(selection.get_seq(), settle_delay=0.05)
         ctx = capture_context(sel)
         self._panel.show_with(ctx, "normal")
 
     def _drag_flow(self, seq_baseline: int) -> None:
-        """浮窗可见时的拖拽/双击划词 → 自动问（auto-watch）。"""
-        backup = selection.backup_clipboard_text()
-        try:
-            # capture_selection 内部先等 0.18s（app 高亮稳定）再抓
-            sel = selection.capture_selection(seq_baseline)
-        finally:
-            selection.restore_clipboard_text(backup)
+        """浮窗可见时的拖拽/双击划词 → 自动问（auto-watch，默认关）。"""
+        # 内部先等 0.18s（app 高亮稳定）再抓
+        sel = selection.capture_and_restore(seq_baseline, settle_delay=0.18)
         if not sel:
             return  # 没抓到合法划词 → 静默不打扰
         ctx = capture_context(sel)
@@ -140,12 +134,16 @@ class GoudanApp:
 
         hotkey = f"{cfg.hotkey_mod}+{cfg.hotkey_key}"
         keyboard.add_hotkey(hotkey, self._on_hotkey)
-        mouse = pynput.mouse.Listener(on_click=self._on_click)
-        mouse.start()
+        if cfg.auto_watch:
+            # 开了才有鼠标监听；默认关 → 平时完全不碰剪贴板
+            pynput.mouse.Listener(on_click=self._on_click).start()
 
         print(f"狗蛋问问已启动（Windows 版 · GLM）")
         print(f"  唤出/划词问答热键：{hotkey.upper()} 替换键位改 .env")
-        print(f"  浮窗可见时：拖拽或双击划词 → 自动解释")
+        if cfg.auto_watch:
+            print(f"  浮窗可见时：拖拽或双击划词 → 自动解释")
+        else:
+            print(f"  划词自动解释已关（默认，保护剪贴板）：选中文字后按热键即可")
         print(f"  关闭本控制台窗口即退出")
 
         # GUI 主循环（阻塞）。debug=False 不开 DevTools

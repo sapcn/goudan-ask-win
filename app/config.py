@@ -21,9 +21,21 @@ class Config:
     api_style: str    # "openai"（按量付费 key）| "anthropic"（Coding Plan key）
     hotkey_mod: str   # alt / ctrl / shift / windows
     hotkey_key: str   # q / a / b / ...
+    auto_watch: bool  # 浮窗可见时拖拽/双击划词自动问（默认关：抓词要碰剪贴板）
     panel_width: int
     panel_height: int
     server_port: int  # 本地静态+SSE中继端口
+
+# .env 里允许覆盖的键（环境变量优先于 .env 文件，方便临时改参数）
+_ENV_OVERRIDE_KEYS = (
+    "ZHIPU_API_KEY", "GOUDAN_MODEL", "GOUDAN_USER_NAME", "GOUDAN_API_STYLE",
+    "GOUDAN_HOTKEY_MOD", "GOUDAN_HOTKEY_KEY", "GOUDAN_AUTO_WATCH",
+)
+
+
+def _parse_bool(value: str) -> bool:
+    """1 / true / yes / on（不分大小写）为真，其余为假。"""
+    return value.strip().lower() in ("1", "true", "yes", "on")
 
 
 def _parse_env() -> dict:
@@ -48,9 +60,7 @@ def load_config() -> Config:
     """加载配置。.env 优先，缺省值兜底。缺 API key 时给出明确指引。"""
     env = _parse_env()
     # 环境变量再覆盖一层（方便临时改参数不改文件）
-    merged = {**env, **{k: os.environ[k] for k in
-                        ("ZHIPU_API_KEY", "GOUDAN_MODEL", "GOUDAN_USER_NAME",
-                         "GOUDAN_API_STYLE", "GOUDAN_HOTKEY_MOD", "GOUDAN_HOTKEY_KEY") if k in os.environ}}
+    merged = {**env, **{k: os.environ[k] for k in _ENV_OVERRIDE_KEYS if k in os.environ}}
 
     api_key = merged.get("ZHIPU_API_KEY", "")
     if not api_key or api_key == "your-zhipu-api-key-here":
@@ -70,6 +80,7 @@ def load_config() -> Config:
         api_style=api_style,
         hotkey_mod=merged.get("GOUDAN_HOTKEY_MOD", "alt").lower(),
         hotkey_key=merged.get("GOUDAN_HOTKEY_KEY", "q").lower(),
+        auto_watch=_parse_bool(merged.get("GOUDAN_AUTO_WATCH", "0")),
         panel_width=480,
         panel_height=620,
         server_port=17321,  # 默认端口，冲突时可在 llm_proxy 里改
