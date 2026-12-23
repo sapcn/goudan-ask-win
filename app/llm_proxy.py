@@ -25,8 +25,9 @@ WEBVIEW_DIR = Path(__file__).resolve().parent.parent / "webview"
 # 转发智谱的超时：连接 10s；读 90s（带图首包慢，搜索工具更慢）
 _UPSTREAM_TIMEOUT = (10, 90)
 
-# Anthropic 协议的 max_tokens 必填；划词/对话场景给足
-_ANTHROPIC_MAX_TOKENS = 2048
+# Anthropic 协议的 max_tokens 必填，且**含思考 tokens**：glm-5.3 系强制思考、
+# 关不掉，实测一次带图划词就用掉 1300+，给 2048 会被思考吃光 → 正文空白
+_ANTHROPIC_MAX_TOKENS = 8192
 
 
 def _to_anthropic_body(cfg: Config, req: dict) -> dict:
@@ -159,8 +160,8 @@ def make_handler(cfg: Config) -> type:
                 "model": cfg.model,
                 "messages": req["messages"],
                 "stream": True,
-                # 划词秒查要快：关深度思考；追问对话也不需要长推理
-                "thinking": {"type": "disabled"},
+                # glm-5.3 系始终思考、拒绝 disabled（400/1210）；用 low 档尽量缩短
+                "thinking": {"type": "enabled", "effort": "low"},
             }
             if req.get("search"):
                 # 智谱联网搜索工具（原版 google_search 的对应物）

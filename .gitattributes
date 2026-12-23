@@ -1,0 +1,2 @@
+# bat 含 GBK 中文，必须保持 CRLF：禁止 git 任何换行转换，仓库里存原样字节
+*.bat -text

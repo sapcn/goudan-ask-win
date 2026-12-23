@@ -10,8 +10,10 @@
 对标原版 Hammerspoon 的 auto-watch：浮窗可见时，拖拽/双击划词自动问；
 浮窗未开时只有热键能唤出（避免平时打扰）。
 """
+import faulthandler
 import threading
 import time
+from pathlib import Path
 
 import keyboard
 import pynput
@@ -27,6 +29,29 @@ from .panel import Panel
 _DRAG_SQ = 16
 # 双击窗口期（秒）
 _DOUBLE_CLICK = 0.5
+
+# 崩溃日志与健康标记都放 tmp/（已 gitignore）
+_TMP_DIR = Path(__file__).resolve().parent.parent / "tmp"
+# 跑满这么久算「不是刚起就崩」，写健康标记让启动 bat 重置连崩计数
+_HEALTHY_AFTER = 30.0
+
+
+def _setup_crash_guard() -> None:
+    """崩溃自愈的 Python 侧配合（启动 bat 负责拉起，这里负责留证据）。
+
+    - faulthandler：段错误等原生异常时把各线程栈追加到 tmp/goudan-crash.log
+      （堆损坏 0xC0000374 不在此列，但退出码会被 bat 记进 tmp/goudan.log）
+    - 健康标记：启动时清掉，跑满 30s 再写回，bat 据此区分「刚起就崩」和「跑了很久才崩」
+    只记退出原因和线程栈，不碰对话内容（阅后即焚原则不变）。
+    """
+    _TMP_DIR.mkdir(exist_ok=True)
+    marker = _TMP_DIR / "healthy"
+    marker.unlink(missing_ok=True)
+    crash_log = open(_TMP_DIR / "goudan-crash.log", "a", encoding="utf-8")
+    faulthandler.enable(file=crash_log, all_threads=True)
+    timer = threading.Timer(_HEALTHY_AFTER, marker.write_text, args=("ok",))
+    timer.daemon = True  # 不能挡住正常退出
+    timer.start()
 
 
 class GoudanApp:
@@ -128,12 +153,16 @@ class GoudanApp:
 
 
 def main() -> None:
+    _setup_crash_guard()
     try:
         app = GoudanApp()
     except RuntimeError as e:
         print(f"[启动失败] {e}")
         raise SystemExit(1)
-    app.run()
+    try:
+        app.run()
+    except KeyboardInterrupt:
+        pass  # 控制台 Ctrl+C = 用户要退出：按 0 退出，启动 bat 就不会再拉起
 
 
 if __name__ == "__main__":
